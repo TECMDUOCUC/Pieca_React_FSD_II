@@ -11,14 +11,12 @@ import { setToken, clearToken } from '../lib/api';
 export function mockFetch(routes = []) {
   const original = window.fetch;
   const calls = [];
-
   window.fetch = async (url, options = {}) => {
     const method = (options.method || 'GET').toUpperCase();
     const path = String(url)
       .replace('http://localhost:8080', '')
       .replace('/api/v1/', '/api/');
     calls.push({ url: String(url), path, method, options });
-
     const route = routes.find((r) => {
       const methodOk = !r.method || r.method.toUpperCase() === method;
       let matchOk;
@@ -30,22 +28,20 @@ export function mockFetch(routes = []) {
         path.startsWith(r.match + '?');
       return methodOk && matchOk;
     });
-
     if (!route) {
       throw new TypeError('Failed to fetch (sin ruta mockeada: ' + method + ' ' + path + ')');
     }
     if (route.delay) await new Promise((r) => setTimeout(r, route.delay));
     if (route.networkError) throw new TypeError('Failed to fetch');
-
     const status = route.status ?? 200;
     const body = typeof route.body === 'function' ? route.body(options) : route.body;
     return {
       ok: status >= 200 && status < 300,
       status,
       text: async () => (body == null ? '' : JSON.stringify(body)),
+      json: async () => body,
     };
   };
-
   return { calls, restore: () => { window.fetch = original; } };
 }
 
@@ -60,6 +56,12 @@ export const SELLER = { token: null, name: 'Seller Test', email: 'seller@pieca.c
 export const CLIENT = { token: null, name: 'Client Test', email: 'client@duoc.cl', role: 'ROLE_CLIENT' };
 
 export const meRoute = (user) => ({ match: '/api/auth/me', body: user });
+
+/** Ruta mock de Nominatim (reverse geocoding) para el mapa del checkout. */
+export const nominatimRoute = (address) => ({
+  match: (path) => path.startsWith('https://nominatim.openstreetmap.org/'),
+  body: { address },
+});
 
 /** Llena un input/textarea controlado de React de forma confiable. */
 export function setInput(input, value) {
@@ -95,7 +97,14 @@ export const SAMPLE_ORDER = {
   id: 7,
   orderdate: '2026-11-10T14:32:00',
   status: 'PROCESSING',
-  total: 2598,
+  net: 2598,
+  iva: 494,
+  total: 3092,
+  cardBrand: 'VISA',
+  cardLast4: '4242',
+  cardHolder: 'Client Test',
+  address: 'Av. Providencia 1234',
+  city: 'Providencia',
   user: { name: 'Client Test', email: 'client@duoc.cl' },
   items: [{ id: 11, rock: SAMPLE_ROCKS[0], quantity: 2, price: 1299, subtotal: 2598 }],
 };

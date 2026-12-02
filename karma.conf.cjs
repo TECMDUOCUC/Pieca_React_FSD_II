@@ -5,7 +5,6 @@ module.exports = function (config) {
   config.set({
     basePath: '',
     frameworks: ['jasmine'],
-
     files: [
       { pattern: 'src/**/*.spec.js', watched: false },
       { pattern: 'public/**/*', included: false, served: true, watched: false }
@@ -20,18 +19,16 @@ module.exports = function (config) {
       'karma-esbuild',
       'karma-coverage'
     ],
-
     preprocessors: {
       'src/**/*.spec.js': ['esbuild']
     },
-
     esbuild: {
       absWorkingDir: __dirname,
       target: 'es2022',
       format: 'iife',
       bundle: true,
       jsx: 'automatic',
-      loader: { '.js': 'jsx', '.jsx': 'jsx' },
+      loader: { '.js': 'jsx', '.jsx': 'jsx', '.css': 'empty' },
       resolveExtensions: ['.jsx', '.js', '.json'],
       define: {
         'process.env.NODE_ENV': '"test"',
@@ -51,9 +48,7 @@ module.exports = function (config) {
         })
       ]
     },
-
     reporters: ['progress', 'coverage'],
-
     coverageReporter: {
       dir: 'coverage/',
       reporters: [
@@ -61,7 +56,6 @@ module.exports = function (config) {
         { type: 'text-summary' }
       ]
     },
-
     port: 9876,
     colors: true,
     logLevel: config.LOG_INFO,

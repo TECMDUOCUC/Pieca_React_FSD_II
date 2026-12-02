@@ -3,14 +3,14 @@ import { useNavigate } from 'react-router';
 import Header from '../components/Header';
 import Footer from '../components/Footer';
 import { apiFetch, clp } from '../lib/api';
-import { getCart, setQuantity, clearCart } from '../lib/cart';
+import { getCart, setQuantityClamped } from '../lib/cart';
 
 export default function Cart() {
   const navigate = useNavigate();
   const [cartItems, setCartItems] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [processing, setProcessing] = useState(false);
   const [error, setError] = useState('');
+  const [stockNote, setStockNote] = useState('');
 
   useEffect(() => {
     let alive = true;
@@ -18,13 +18,24 @@ export default function Cart() {
       try {
         const rocks = await apiFetch('/api/rocks', { auth: false });
         const byId = new Map(rocks.map((r) => [r.id, r]));
+        let adjusted = false;
         const enriched = getCart()
           .map((item) => {
             const product = byId.get(item.id);
-            return product ? { ...product, quantity: item.quantity } : null;
+            if (!product) return null;
+            // El stock pudo bajar desde la última visita: recortar y persistir.
+            const clamped = Math.min(item.quantity, product.stock);
+            if (clamped !== item.quantity) {
+              adjusted = true;
+              setQuantityClamped(item.id, clamped, product.stock);
+            }
+            return clamped > 0 ? { ...product, quantity: clamped } : null;
           })
           .filter(Boolean);
-        if (alive) setCartItems(enriched);
+        if (alive) {
+          setCartItems(enriched);
+          if (adjusted) setStockNote('Ajustamos algunas cantidades al stock disponible actual.');
+        }
       } catch (e) {
         if (alive) setError(e.message);
       } finally {
@@ -39,34 +50,13 @@ export default function Cart() {
   const updateQuantity = (id, amount) => {
     const item = cartItems.find((i) => i.id === id);
     if (!item) return;
-    const next = Math.max(0, Math.min(item.stock, item.quantity + amount));
-    setQuantity(id, next);
+    const next = setQuantityClamped(id, item.quantity + amount, item.stock);
     setCartItems((prev) => prev.map((i) => (i.id === id ? { ...i, quantity: next } : i)).filter((i) => i.quantity > 0));
   };
 
   const removeItem = (id) => {
-    setQuantity(id, 0);
+    setQuantityClamped(id, 0, 0);
     setCartItems((prev) => prev.filter((i) => i.id !== id));
-  };
-
-  const handleCheckout = async () => {
-    if (cartItems.length === 0 || processing) return;
-    setProcessing(true);
-    setError('');
-    try {
-      // El backend simula ~5 s de procesamiento de pago. Timeout amplio (20 s).
-      const order = await apiFetch('/api/orders', {
-        method: 'POST',
-        body: { items: cartItems.map((i) => ({ rockId: i.id, quantity: i.quantity })) },
-        timeout: 20000,
-      });
-      clearCart();
-      navigate(`/receipt/${order.id}`);
-    } catch (e) {
-      // Wifi cortado, timeout, stock insuficiente, sesión expirada... todo cae aquí.
-      setError(`La compra falló: ${e.message}`);
-      setProcessing(false);
-    }
   };
 
   return (
@@ -74,10 +64,9 @@ export default function Cart() {
       <Header />
       <main className="container py-5 flex-grow-1 text-black">
         <h1 className="mb-4">Carrito de Compras</h1>
-
         {error && <div className="alert alert-danger">{error}</div>}
+        {stockNote && <div className="alert alert-success">{stockNote}</div>}
         {loading && <div className="page-center"><div className="pieca-spinner" /></div>}
-
         {!loading && cartItems.length === 0 ? (
           <div className="text-center py-5">
             <p>El carrito está vacío.</p>
@@ -85,42 +74,31 @@ export default function Cart() {
           </div>
         ) : (
           !loading && (
-            <div className="accountBox mx-auto ">
+            <div className="accountBox mx-auto">
               {cartItems.map((item) => (
                 <div key={item.id} className="cart-row d-flex justify-content-between align-items-center py-3 text-black">
                   <div>
                     <strong>{item.name}</strong>
-                    <div><small>{clp.format(item.price)} c/u</small></div>
+                    <div><small>{clp.format(item.price)} c/u · stock {item.stock}</small></div>
                   </div>
                   <div className="d-flex align-items-center gap-2 text-black">
-                    <button className="btn btn-outline-light btn-sm" disabled={processing}
-                            onClick={() => updateQuantity(item.id, -1)}>-</button>
+                    <button className="btn btn-outline-light btn-sm" onClick={() => updateQuantity(item.id, -1)}>-</button>
                     <span>{item.quantity}</span>
-                    <button className="btn btn-outline-light btn-sm" disabled={processing || item.quantity >= item.stock}
-                            onClick={() => updateQuantity(item.id, 1)}>+</button>
-                    <button className="btn btn-link text-danger btn-sm" disabled={processing}
-                            onClick={() => removeItem(item.id)}>Eliminar</button>
+                    <button className="btn btn-outline-light btn-sm" disabled={item.quantity >= item.stock}
+                      onClick={() => updateQuantity(item.id, 1)}>+</button>
+                    <button className="btn btn-link text-danger btn-sm" onClick={() => removeItem(item.id)}>Eliminar</button>
                   </div>
                 </div>
               ))}
-
               <div className="d-flex justify-content-between align-items-center py-3 border-top border-secondary text-black">
-                <strong>Total:</strong>
+                <strong>Subtotal neto:</strong>
                 <strong>{clp.format(total)}</strong>
               </div>
-
+              <p className="text-black"><small>El IVA chileno (19%) se calcula y desglosa en el checkout.</small></p>
               <div className="text-center mt-3">
-                <button className="btn btn-light px-5" onClick={handleCheckout} disabled={processing}>
-                  {processing ? 'Procesando pago...' : 'Proceder al Pago'}
+                <button className="btn btn-light px-5" onClick={() => navigate('/checkout')}>
+                  Proceder al Pago
                 </button>
-                {processing && (
-                  <div className="mt-3 text-black">
-                    <div className="pieca-spinner mx-auto" />
-                    <p className="mt-2 text-secondary">
-                      Procesando el pago. No cierres esta ventana.
-                    </p>
-                  </div>
-                )}
               </div>
             </div>
           )
